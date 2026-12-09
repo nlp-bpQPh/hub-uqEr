@@ -20,8 +20,18 @@ CODE_ROOT = Path(__file__).resolve().parent.parent
 if str(CODE_ROOT) not in sys.path:
     sys.path.insert(0, str(CODE_ROOT))
 
-from common import llm_client  # noqa: E402
-from week09 import agent, console  # noqa: E402
+from week09 import console  # noqa: E402
+
+console.ensure_utf8()  # 先修好控制台编码，后面报错的中文才不会花屏
+
+try:
+    from common import llm_client  # noqa: E402
+except ImportError:
+    raise SystemExit(
+        "找不到课程的 common/llm_client.py —— week09 不是独立工程，"
+        "请把它放在课程的 code/ 目录下（code/week09）再运行。"
+    )
+from week09 import agent  # noqa: E402
 
 
 class _Function:

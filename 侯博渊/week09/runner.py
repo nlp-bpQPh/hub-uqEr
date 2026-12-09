@@ -79,6 +79,14 @@ def main(argv: list[str] | None = None) -> int:
 
     load_dotenv(Path(__file__).resolve().parent / ".env")
 
+    # 先确认课程依赖在不在：这条检查比「没配 Key」更靠前，
+    # 否则位置放错的同学会先去折腾 Key，白费时间。
+    try:
+        agent.install_prompt()
+    except RuntimeError as e:
+        print(f"[环境错误] {e}")
+        return 4
+
     if not (os.getenv("LLM_API_KEY") or os.getenv("DEEPSEEK_API_KEY")):
         print("[配置错误] 没有找到 LLM_API_KEY。两种配法任选一种：")
         print("  1) 把 week09/.env.example 复制成 week09/.env，填上 Key；")

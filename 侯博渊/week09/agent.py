@@ -41,6 +41,23 @@ class HwProvider:
         return registry.dispatch(tool_name, args)
 
 
+MISSING_HINT = (
+    "找不到课程的 harness / common 模块 —— week09 不是独立工程。\n"
+    "  请把它放在课程的 code/ 目录下（即 code/week09），再运行：\n"
+    "    python week09/runner.py \"1 米等于多少英尺？\"\n"
+    "  它依赖 code/harness/react.py（循环）与 code/common/llm_client.py（模型客户端）。"
+)
+
+
+def _react():
+    """取课程的循环模块；找不到时给一句能照着做的提示，而不是一屏 traceback。"""
+    try:
+        import harness.react as react
+    except ImportError as e:
+        raise RuntimeError(MISSING_HINT) from e
+    return react
+
+
 def install_prompt() -> None:
     """
     把循环里的 system prompt 换成作业版。
@@ -48,14 +65,11 @@ def install_prompt() -> None:
     循环在调用时才读这个模块级常量，所以替换它是安全的；
     这也说明「提示词」和「循环」本来就是两层，可以分开改。
     """
-    import harness.react as react
-
-    react.SYSTEM_PROMPT = SYSTEM_PROMPT
+    _react().SYSTEM_PROMPT = SYSTEM_PROMPT
 
 
 async def run(question: str, max_steps: int = 6, emit=None):
     """跑一次完整问答。三种入口都从这里进来。"""
-    install_prompt()
-    from harness.react import run_agent
-
-    return await run_agent(question, HwProvider(), max_steps=max_steps, emit=emit)
+    react = _react()
+    react.SYSTEM_PROMPT = SYSTEM_PROMPT
+    return await react.run_agent(question, HwProvider(), max_steps=max_steps, emit=emit)

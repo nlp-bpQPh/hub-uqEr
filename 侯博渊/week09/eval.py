@@ -180,6 +180,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     load_dotenv(HERE / ".env")
+    try:
+        agent.install_prompt()
+    except RuntimeError as e:
+        print(f"[环境错误] {e}")
+        return 4
     if not (os.getenv("LLM_API_KEY") or os.getenv("DEEPSEEK_API_KEY")):
         print("[配置错误] 没有找到 LLM_API_KEY，请先配 week09/.env（见 .env.example）。")
         return 2

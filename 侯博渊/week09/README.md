@@ -131,6 +131,10 @@ week09/
 
 ## 6. 怎么跑
 
+> **运行前提**：`week09` 不是独立工程，要放在课程的 `code/` 目录下（即 `code/week09`）。
+> 它依赖 `code/harness/react.py`（循环）与 `code/common/llm_client.py`（模型客户端）；
+> 放在别处运行，会直接给出这条提示而不是报一堆 traceback。
+
 ```powershell
 cd code
 
