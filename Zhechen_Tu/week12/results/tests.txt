@@ -1,0 +1,9 @@
+test_overlap_and_reports (test_harness.Tests.test_overlap_and_reports) ... ok
+test_recorded_run (test_harness.Tests.test_recorded_run) ... ok
+test_timeout (test_harness.Tests.test_timeout) ... ok
+test_wrong_tool (test_harness.Tests.test_wrong_tool) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.001s
+
+OK

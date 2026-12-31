@@ -1,0 +1,274 @@
+{
+  "utc": "2026-12-31T19:49:01.887093+00:00",
+  "model": "qwen2.5:1.5b",
+  "repo": "nlp-bpQPh/hub-uqEr",
+  "through": 11,
+  "children": {
+    "directory": {
+      "role": "directory",
+      "started": 0.0002,
+      "allowed_tool": "list_folders",
+      "messages": [
+        {
+          "role": "system",
+          "content": "你是主分支目录核查员。你的唯一可用工具是 list_folders。选择工具查询后再分析。现在只返回 JSON，字段 action 的值为工具英文名。"
+        },
+        {
+          "role": "user",
+          "content": "核查目标周次 [\"week01\", \"week02\", \"week03\", \"week04\", \"week05\", \"week06\", \"week07\", \"week08\", \"week09\", \"week10\", \"week11\"]"
+        },
+        {
+          "role": "assistant",
+          "content": "{\n  \"action\": \"list_folders\"\n}"
+        },
+        {
+          "role": "user",
+          "content": "工具数据 [\"week01\", \"week02\", \"week03\", \"week04\", \"week05\", \"week06\", \"week07\", \"week08\", \"week09\", \"week10\", \"week11\"]。查询完成。仅列出目标范围内未出现的周目录名，返回 JSON，全部出现时返回 {\"missing\":[]}。"
+        },
+        {
+          "role": "assistant",
+          "content": "{\n  \"missing\": [\"week02\", \"week04\", \"week06\", \"week08\", \"week10\"]\n}"
+        }
+      ],
+      "observation": [
+        "week01",
+        "week02",
+        "week03",
+        "week04",
+        "week05",
+        "week06",
+        "week07",
+        "week08",
+        "week09",
+        "week10",
+        "week11"
+      ],
+      "missing": [],
+      "model_agrees": false,
+      "status": "ok",
+      "finished": 1.5533
+    },
+    "reviews": {
+      "role": "reviews",
+      "started": 0.0004,
+      "allowed_tool": "list_prs",
+      "messages": [
+        {
+          "role": "system",
+          "content": "你是作业 PR 核查员。你的唯一可用工具是 list_prs。选择工具查询后再分析。现在只返回 JSON，字段 action 的值为工具英文名。"
+        },
+        {
+          "role": "user",
+          "content": "核查目标周次 [\"week01\", \"week02\", \"week03\", \"week04\", \"week05\", \"week06\", \"week07\", \"week08\", \"week09\", \"week10\", \"week11\"]"
+        },
+        {
+          "role": "assistant",
+          "content": "{\n  \"action\": \"list_prs\"\n}"
+        },
+        {
+          "role": "user",
+          "content": "工具数据 [{\"week\": \"week11\", \"number\": 175, \"state\": \"MERGED\"}, {\"week\": \"week08\", \"number\": 174, \"state\": \"MERGED\"}, {\"week\": \"week09\", \"number\": 160, \"state\": \"MERGED\"}, {\"week\": \"week10\", \"number\": 159, \"state\": \"MERGED\"}, {\"week\": \"week07\", \"number\": 114, \"state\": \"MERGED\"}, {\"week\": \"week06\", \"number\": 89, \"state\": \"MERGED\"}, {\"week\": \"week05\", \"number\": 80, \"state\": \"MERGED\"}, {\"week\": \"week04\", \"number\": 59, \"state\": \"MERGED\"}, {\"week\": \"week03\", \"number\": 52, \"state\": \"MERGED\"}, {\"week\": \"week02\", \"number\": 36, \"state\": \"MERGED\"}, {\"week\": \"week01\", \"number\": 19, \"state\": \"MERGED\"}]。查询完成。仅列出目标范围内未出现的周目录名，返回 JSON，全部出现时返回 {\"missing\":[]}。"
+        },
+        {
+          "role": "assistant",
+          "content": "{\n  \"missing\": [\"week02\"]\n}"
+        }
+      ],
+      "observation": [
+        {
+          "week": "week11",
+          "number": 175,
+          "state": "MERGED"
+        },
+        {
+          "week": "week08",
+          "number": 174,
+          "state": "MERGED"
+        },
+        {
+          "week": "week09",
+          "number": 160,
+          "state": "MERGED"
+        },
+        {
+          "week": "week10",
+          "number": 159,
+          "state": "MERGED"
+        },
+        {
+          "week": "week07",
+          "number": 114,
+          "state": "MERGED"
+        },
+        {
+          "week": "week06",
+          "number": 89,
+          "state": "MERGED"
+        },
+        {
+          "week": "week05",
+          "number": 80,
+          "state": "MERGED"
+        },
+        {
+          "week": "week04",
+          "number": 59,
+          "state": "MERGED"
+        },
+        {
+          "week": "week03",
+          "number": 52,
+          "state": "MERGED"
+        },
+        {
+          "week": "week02",
+          "number": 36,
+          "state": "MERGED"
+        },
+        {
+          "week": "week01",
+          "number": 19,
+          "state": "MERGED"
+        }
+      ],
+      "missing": [],
+      "model_agrees": false,
+      "status": "ok",
+      "finished": 3.097
+    }
+  },
+  "report": [
+    {
+      "week": "week01",
+      "in_main": true,
+      "prs": [
+        {
+          "week": "week01",
+          "number": 19,
+          "state": "MERGED"
+        }
+      ],
+      "status": "已合并"
+    },
+    {
+      "week": "week02",
+      "in_main": true,
+      "prs": [
+        {
+          "week": "week02",
+          "number": 36,
+          "state": "MERGED"
+        }
+      ],
+      "status": "已合并"
+    },
+    {
+      "week": "week03",
+      "in_main": true,
+      "prs": [
+        {
+          "week": "week03",
+          "number": 52,
+          "state": "MERGED"
+        }
+      ],
+      "status": "已合并"
+    },
+    {
+      "week": "week04",
+      "in_main": true,
+      "prs": [
+        {
+          "week": "week04",
+          "number": 59,
+          "state": "MERGED"
+        }
+      ],
+      "status": "已合并"
+    },
+    {
+      "week": "week05",
+      "in_main": true,
+      "prs": [
+        {
+          "week": "week05",
+          "number": 80,
+          "state": "MERGED"
+        }
+      ],
+      "status": "已合并"
+    },
+    {
+      "week": "week06",
+      "in_main": true,
+      "prs": [
+        {
+          "week": "week06",
+          "number": 89,
+          "state": "MERGED"
+        }
+      ],
+      "status": "已合并"
+    },
+    {
+      "week": "week07",
+      "in_main": true,
+      "prs": [
+        {
+          "week": "week07",
+          "number": 114,
+          "state": "MERGED"
+        }
+      ],
+      "status": "已合并"
+    },
+    {
+      "week": "week08",
+      "in_main": true,
+      "prs": [
+        {
+          "week": "week08",
+          "number": 174,
+          "state": "MERGED"
+        }
+      ],
+      "status": "已合并"
+    },
+    {
+      "week": "week09",
+      "in_main": true,
+      "prs": [
+        {
+          "week": "week09",
+          "number": 160,
+          "state": "MERGED"
+        }
+      ],
+      "status": "已合并"
+    },
+    {
+      "week": "week10",
+      "in_main": true,
+      "prs": [
+        {
+          "week": "week10",
+          "number": 159,
+          "state": "MERGED"
+        }
+      ],
+      "status": "已合并"
+    },
+    {
+      "week": "week11",
+      "in_main": true,
+      "prs": [
+        {
+          "week": "week11",
+          "number": 175,
+          "state": "MERGED"
+        }
+      ],
+      "status": "已合并"
+    }
+  ]
+}
