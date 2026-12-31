@@ -1,0 +1,4 @@
+# 运行依赖（版本以本机实测为准：openai 2.32.0、langgraph 1.1.6、langchain-core 1.2.30）
+# 子代理演示（run_subagent_demo.py）只需要 openai；原六节点投研小组还需要 langgraph。
+openai>=1.40,<3
+langgraph>=1.0
