@@ -1,0 +1,268 @@
+"""第 12 周作业：在 Harness 中派发子代理（PPT 第 18～21、39 页）。
+
+从工程目录运行：
+    python3 Homework/subagent_harness.py
+    python3 Homework/subagent_harness.py --question "海康威视 2023 年的总资产是多少？"
+    python3 Homework/subagent_harness.py --live
+
+离线用关键词模拟模型的决策，实际执行派发、取数和回传。真模型模式需要
+Python 3.10+、openai 和 LLM_API_KEY 或 DEEPSEEK_API_KEY，沿用课程的模型配置。
+阅读顺序：run_agent → dispatch → spawn_agent → 子代理自己的 run_agent。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+# 从任意工作目录启动，都能找到课上提供的工具和数据。
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "code"))
+from common import corpus
+from tools.base import err, ok
+from tools.graph_tools import query_graph
+
+DEFAULT_QUESTION = "太极股份和海康威视 2024 年的营业收入分别是多少？实际控制人是谁？"
+MAX_WORKERS = 2        # 最多同时运行两个子代理
+MAX_CHILDREN = 4       # 一次提问累计允许派发的次数
+MAX_LOOKUPS = 24       # 每个子代理最多调用几次查询工具
+MAX_ROUNDS = 5         # 每个代理独立的决策轮数，含最后一次总结
+REQUEST_TIMEOUT = 45   # 单次模型请求超时（秒）
+
+
+# 一、子代理的只读工具。沿用课程的 ok / err 结构，只保留结论和出处。
+def read_report(company: str, year: str, item: str) -> dict:
+    start = time.perf_counter()
+    row = corpus.lookup_item(company, year, item)
+    if not row:
+        return err(f"查不到 {company} {year} 年的{item}", "not_found", start)
+    return ok(f"{company} {year} 年{row['label']}为 {row['value']}"
+              f"（来源：{year} 年报第{row['page']}页）", start)
+
+
+def read_control(company: str, year: str) -> dict:
+    start = time.perf_counter()
+    result = query_graph(company, year)
+    if not result["ok"]:
+        return result
+    labels = {"CONTROL": "控股股东", "ULTIMATE_CONTROL": "实际控制人"}
+    lines = []
+    for edge in result["data"]:
+        # 一跳查询也可能命中子公司，只保留目标公司自己披露的关系。
+        if edge["doc"] == company and edge["rel"] in labels:
+            lines.append(f"{company} {year} 年{labels[edge['rel']]}为{edge['src']}"
+                         f"（来源：图谱，{year} 年报第{edge['page']}页）")
+    if not lines:
+        return err(f"查不到 {company} {year} 年的控制关系", "not_found", start)
+    return ok("\n".join(lines), start)
+
+
+# 二、注册工具。白名单同时用于生成模型可见的工具和执行前的权限检查。
+# 只有主代理能调用 spawn_agent，所以子代理无法继续派发，深度最多为 1。
+ALLOWED = {"main": "spawn_agent", "report": "read_report", "graph": "read_control"}
+PROMPTS = {
+    "main": "你是投研主代理。必须先用 spawn_agent 派发查询。独立任务在同一轮派发，"
+            "同类查询可合并。子代理看不到原对话，任务要写清公司、年份和目标。"
+            "只根据返回的结论汇总，保留出处，说明失败或缺失的部分。",
+    "report": "你是年报子代理。用 read_report 逐项取数，原样返回所问数值、单位和页码。",
+    "graph": "你是图谱子代理。用 read_control 查控股关系，只返回所问关系及出处。",
+}
+
+
+def tool_schema(role: str) -> dict:
+    """枚举类型限制公司、年份、行项目。空列表代表自由文本。"""
+    scope = {"company": corpus.companies(), "year": corpus.years()}
+    fields = {
+        "main": {"role": ["report", "graph"], "task": []},
+        "report": {**scope, "item": list(corpus.LINE_ITEMS)},
+        "graph": scope,
+    }[role]
+    properties = {}
+    for name, choices in fields.items():
+        properties[name] = {"type": "string"}
+        if choices:
+            properties[name]["enum"] = choices
+    return {"type": "function", "function": {
+        "name": ALLOWED[role],
+        "description": {"main": "派给 report 查财务指标，或 graph 查控制关系",
+                        "report": "按年报行项目精确取数", "graph": "查询控股股东与实际控制人"}[role],
+        "parameters": {"type": "object", "properties": properties,
+                       "required": list(fields), "additionalProperties": False},
+    }}
+
+
+# 三、派发。每次调用都重新建立子对话，只传任务，不传父代理的 messages。
+def spawn_agent(role: str, task: str, *, chat=None) -> dict:
+    start = time.perf_counter()
+    if role not in ("report", "graph") or not isinstance(task, str) or not task.strip():
+        return err("子代理角色或任务无效", "bad_args", start)
+    # 父代理只收到最终内容、状态和耗时，收不到子代理的消息列表。
+    return run_agent(role, task, chat=chat)
+
+
+def dispatch(role: str, call: dict, *, chat=None) -> dict:
+    """即使模型构造了越权调用，也必须经过本地检查。单个失败不影响其他任务。"""
+    start = time.perf_counter()
+    fn = call["function"]
+    if fn["name"] != ALLOWED[role]:
+        return err(f"{role} 无权调用 {fn['name']}", "forbidden", start)
+    try:
+        args = json.loads(fn["arguments"])
+        fields = tool_schema(role)["function"]["parameters"]["properties"]
+        if not isinstance(args, dict) or args.keys() != fields.keys():
+            return err("工具参数缺失或多余", "bad_args", start)
+        for key, value in args.items():
+            if not isinstance(value, str) or not value.strip() or (
+                "enum" in fields[key] and value not in fields[key]["enum"]
+            ):
+                return err(f"参数 {key} 无效", "bad_args", start)
+        if role == "main":
+            return spawn_agent(**args, chat=chat)
+        if role == "report":
+            return read_report(**args)
+        return read_control(**args)
+    except json.JSONDecodeError:
+        return err("工具参数必须是 JSON 对象", "bad_args", start)
+    except Exception as exc:
+        return err(f"执行失败：{type(exc).__name__}", "exec_error", start)
+
+
+# 四、Harness 主循环。主代理和子代理走相同的循环，角色决定能用的工具。
+def run_agent(role: str, task: str, *, chat=None) -> dict:
+    start = time.perf_counter()
+    scope = f"材料仅有{'、'.join(corpus.companies())}的{'、'.join(corpus.years())}年报。"
+    messages = [{"role": "system", "content": PROMPTS[role] + scope + "缺少证据时如实说明，禁止猜测。"},
+                {"role": "user", "content": task}]
+    history = []  # 当前代理实际拿到的工具结果，用于检查预算和证据
+    budget = MAX_CHILDREN if role == "main" else MAX_LOOKUPS
+
+    for round_no in range(1, MAX_ROUNDS + 1):
+        if chat is None:
+            reply = offline_step(role, task, history)
+        else:
+            try:
+                msg, _usage = chat(messages, tools=[tool_schema(role)], timeout=REQUEST_TIMEOUT)
+            except Exception as exc:
+                return err(f"{role} 模型请求失败：{type(exc).__name__}", "model_error", start)
+            reply = msg.model_dump(exclude_none=True)
+
+        calls = reply.get("tool_calls") or []
+        if not calls:
+            answer = (reply.get("content") or "").strip()
+            if not any(r["ok"] for r in history):
+                reason = "\n".join(r["content"] for r in history)
+                if not reason and chat is None:
+                    reason = answer
+                return err(reason or "未取得工具证据", "no_evidence", start)
+            if not answer:
+                return err("代理未返回结论", "empty_answer", start)
+            return ok(answer, start)
+
+        if len(history) + len(calls) > budget:
+            return err(f"{role} 超出 {budget} 次工具调用预算", "budget", start)
+        if round_no == MAX_ROUNDS:
+            break  # 已没有下一轮可读取结果，停止派发
+        messages.append(reply)
+        if role == "main":
+            # 先全部提交，再按调用顺序收取。子任务实际完成顺序可以不同。
+            with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+                futures = []
+                for call in calls:
+                    print(f"[派发 {call['id']}] {call['function']['arguments']}")
+                    futures.append(pool.submit(dispatch, role, call, chat=chat))
+                results = [future.result() for future in futures]
+        else:
+            results = [dispatch(role, call) for call in calls]
+
+        history.extend(results)
+        for call, result in zip(calls, results):
+            if role == "main":
+                status = "完成" if result["ok"] else result["error_type"]
+                print(f"[回收 {call['id']}] {status}，耗时 {result['latency_ms']} ms")
+            # tool_call_id 将每个结果与发起它的模型调用一一对应。
+            messages.append({"role": "tool", "tool_call_id": call["id"],
+                             "content": json.dumps(result, ensure_ascii=False)})
+    return err(f"{role} 达到 {MAX_ROUNDS} 轮上限", "max_rounds", start)
+
+
+# 五、离线模拟模型。第一轮选择工具，第二轮读取实际工具返回的结果。
+def offline_step(role: str, question: str, results: list[dict]) -> dict:
+    relations = [name for name in ("控股股东", "实际控制人") if name in question]
+    if results:
+        lines = []
+        for result in results:
+            for line in result["content"].splitlines():
+                if role == "graph" and result["ok"] and relations:
+                    if not any(name in line for name in relations):
+                        continue
+                lines.append(line)
+        return {"role": "assistant", "content": "\n".join(lines)}
+
+    companies = corpus.detect_companies(question)
+    if not companies and "两家" in question:
+        companies = corpus.companies()
+    years = sorted(set(re.findall(r"20\d{2}", question))) or [corpus.years()[-1]]
+    if not companies or not set(years).issubset(corpus.years()):
+        return {"role": "assistant", "content":
+                f"请指定{'、'.join(corpus.companies())}中的公司，资料年份为{'、'.join(corpus.years())}。"}
+    if any(word in question for word in ("明年", "未来", "预测", "预计")):
+        return {"role": "assistant", "content": "只有历史年报，无法预测。"}
+    question = question.replace("营收", "营业收入").replace("研发占比", "研发投入占营业收入比例")
+    # 优先匹配长名称，避免将“研发投入占营业收入比例”再拆出一项“营业收入”。
+    pattern = "|".join(sorted(corpus.LINE_ITEMS, key=len, reverse=True))
+    items = list(dict.fromkeys(re.findall(pattern, question)))
+    if "研发投入" in question and not any(name.startswith("研发") for name in items):
+        items.append("研发投入金额")
+
+    requests = []
+    if role == "main":
+        scope = f"{'、'.join(companies)} {'、'.join(years)} 年"
+        if items:
+            requests.append({"role": "report", "task": scope + "查询" + "、".join(items)})
+        if not relations and any(word in question for word in ("控股", "控制", "关系")):
+            relations = ["控股股东", "实际控制人"]
+        if relations:
+            requests.append({"role": "graph", "task": scope + "查询" + "、".join(relations)})
+    else:
+        for company in companies:
+            for year in years:
+                if role == "report":
+                    for item in items:
+                        requests.append({"company": company, "year": year, "item": item})
+                else:
+                    requests.append({"company": company, "year": year})
+
+    if not requests:
+        return {"role": "assistant", "content": "离线模式仅支持年报财务指标、控股股东和实际控制人。"}
+    calls = [{"id": f"{role}-{i}", "type": "function",
+              "function": {"name": ALLOWED[role], "arguments": json.dumps(args, ensure_ascii=False)}}
+             for i, args in enumerate(requests, 1)]
+    return {"role": "assistant", "tool_calls": calls}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="主代理按需派发年报和图谱子代理")
+    parser.add_argument("--question", default=DEFAULT_QUESTION, help="输入投研问题")
+    parser.add_argument("--live", action="store_true", help="使用课程的模型客户端")
+    args = parser.parse_args()
+    chat = None
+    if args.live:
+        if sys.version_info < (3, 10):
+            parser.error("课程模型客户端需要 Python 3.10 或更高版本")
+        try:
+            from common.llm_client import chat, get_client
+            get_client()
+        except (ImportError, RuntimeError) as exc:
+            parser.error(f"请检查 openai 依赖和模型配置。{exc}")
+    print(f"模式：{'真模型' if chat else '离线'}\n问题：{args.question}")
+    result = run_agent("main", args.question, chat=chat)
+    print("\n主代理汇总" if result["ok"] else "\n无法回答")
+    print(result["content"])
+
+
+if __name__ == "__main__":
+    main()
